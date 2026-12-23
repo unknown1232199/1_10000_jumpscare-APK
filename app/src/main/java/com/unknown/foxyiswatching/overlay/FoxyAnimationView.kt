@@ -41,7 +41,7 @@ class FoxyAnimationView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        canvas.drawColor(0xFF000000.toInt())
+        // Keep transparent pixels transparent so the app behind Foxy remains visible.
         if (frames.isEmpty()) {
             Log.e(TAG, "No se pudo cargar ningún fotograma del atlas de Foxy")
             return
