@@ -83,11 +83,27 @@ class MainActivity : Activity() {
             setOnClickListener { saveAndStart() }
         }, matchWidth().apply { topMargin = 12 })
         root.addView(Button(this).apply {
+            text = "QUITAR RESTRICCIÓN DE BATERÍA"
+            setOnClickListener {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    val power = getSystemService(POWER_SERVICE) as android.os.PowerManager
+                    if (!power.isIgnoringBatteryOptimizations(packageName)) {
+                        try {
+                            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                Uri.parse("package:$packageName")))
+                        } catch (_: Exception) {
+                            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                        }
+                    }
+                }
+            }
+        }, matchWidth().apply { topMargin = 12 })
+        root.addView(Button(this).apply {
             text = "PROBAR JUMPSCARE"
             setOnClickListener { if (saveSettings()) startFoxyService(FoxyService.ACTION_TEST) }
         }, matchWidth().apply { topMargin = 8 })
         root.addView(TextView(this).apply {
-            text = "El servicio mantiene una notificación visible. Android puede detener procesos por decisión del sistema. No se puede garantizar actividad tras Forzar detención."
+            text = "Foxy usa un servicio en primer plano. Quitá la optimización de batería para reducir cierres en segundo plano. Android todavía puede detenerlo si forzás la detención o necesita recuperar memoria."
             setTextColor(0xFF999999.toInt()); textSize = 12f
             setPadding(0, 28, 0, 0)
         }, matchWidth())

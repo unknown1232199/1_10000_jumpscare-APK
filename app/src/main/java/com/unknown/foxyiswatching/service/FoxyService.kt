@@ -79,9 +79,15 @@ class FoxyService : Service() {
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT
-            ).apply { gravity = Gravity.CENTER }
+            ).apply {
+                gravity = Gravity.CENTER
+                // Android 12+ permits pass-through touches for a single untrusted overlay at <= 0.8 opacity.
+                alpha = 0.8f
+            }
             wm.addView(view, params)
             overlay = view
             handler.postDelayed({
