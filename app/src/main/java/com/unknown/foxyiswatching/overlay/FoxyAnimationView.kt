@@ -9,6 +9,7 @@ import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.util.AttributeSet
+import android.util.Log
 import android.view.View
 import com.unknown.foxyiswatching.R
 import org.xmlpull.v1.XmlPullParser
@@ -21,31 +22,43 @@ class FoxyAnimationView @JvmOverloads constructor(
     private val frames = loadFrames()
     private val handler = Handler(Looper.getMainLooper())
     private var frameIndex = 0
-    val durationMs = frames.size * 50L
+    private val frameDelayMs = 100L
+    val durationMs = frames.size * frameDelayMs
+
     private val tick = object : Runnable {
         override fun run() {
-            frameIndex++
-            if (frameIndex < frames.size) {
+            if (frameIndex < frames.lastIndex) {
+                frameIndex++
                 invalidate()
-                handler.postDelayed(this, 50L)
-            } else invalidate()
+                handler.postDelayed(this, frameDelayMs)
+            }
         }
     }
 
-    init { handler.postDelayed(tick, 50L) }
+    init {
+        if (frames.isNotEmpty()) handler.postDelayed(tick, frameDelayMs)
+    }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         canvas.drawColor(0xFF000000.toInt())
-        if (frames.isEmpty()) return
-        val bitmap = frames[frameIndex.coerceAtMost(frames.lastIndex)]
+        if (frames.isEmpty()) {
+            Log.e(TAG, "No se pudo cargar ningún fotograma del atlas de Foxy")
+            return
+        }
+
+        val bitmap = frames[frameIndex.coerceIn(0, frames.lastIndex)]
         val scale = max(width / bitmap.width.toFloat(), height / bitmap.height.toFloat())
         val dw = bitmap.width * scale
         val dh = bitmap.height * scale
         val left = (width - dw) / 2f
         val top = (height - dh) / 2f
-        canvas.drawBitmap(bitmap, null,
-            Rect(left.toInt(), top.toInt(), (left + dw).toInt(), (top + dh).toInt()), paint)
+        canvas.drawBitmap(
+            bitmap,
+            null,
+            Rect(left.toInt(), top.toInt(), (left + dw).toInt(), (top + dh).toInt()),
+            paint
+        )
     }
 
     override fun onDetachedFromWindow() {
@@ -55,36 +68,71 @@ class FoxyAnimationView @JvmOverloads constructor(
     }
 
     private fun loadFrames(): List<Bitmap> {
-        val atlas = BitmapFactory.decodeResource(resources, R.drawable.foxy_atlas) ?: return emptyList()
-        val result = mutableListOf<Bitmap>()
-        try {
-            val parser = resources.getXml(R.xml.foxy)
-            var event = parser.eventType
-            while (event != XmlPullParser.END_DOCUMENT) {
-                if (event == XmlPullParser.START_TAG && parser.name == "SubTexture") {
-                    val x = parser.getAttributeIntValue(null, "x", 0)
-                    val y = parser.getAttributeIntValue(null, "y", 0)
-                    val w = parser.getAttributeIntValue(null, "width", 0)
-                    val h = parser.getAttributeIntValue(null, "height", 0)
-                    val fx = parser.getAttributeIntValue(null, "frameX", 0)
-                    val fy = parser.getAttributeIntValue(null, "frameY", 0)
-                    val fw = parser.getAttributeIntValue(null, "frameWidth", 1024)
-                    val fh = parser.getAttributeIntValue(null, "frameHeight", 768)
-                    if (w > 0 && h > 0 && x + w <= atlas.width && y + h <= atlas.height) {
-                        val frame = Bitmap.createBitmap(fw, fh, Bitmap.Config.ARGB_8888)
-                        Canvas(frame).drawBitmap(atlas, Rect(x, y, x + w, y + h),
-                            Rect(-fx, -fy, -fx + w, -fy + h), paint)
-                        result.add(Bitmap.createScaledBitmap(frame, fw / 2, fh / 2, true).also {
-                            frame.recycle()
-                        })
-                    }
-                }
-                event = parser.next()
+        val options = BitmapFactory.Options().apply { inScaled = false }
+        val atlas = BitmapFactory.decodeResource(resources, R.drawable.foxy_atlas, options)
+            ?: run {
+                Log.e(TAG, "No se pudo decodificar foxy_atlas.png")
+                return emptyList()
             }
-            parser.close()
-        } catch (_: Exception) {
-            result.forEach { it.recycle() }; result.clear()
-        } finally { atlas.recycle() }
+        val result = mutableListOf<Bitmap>()
+
+        try {
+            resources.getXml(R.xml.foxy).use { parser ->
+                var event = parser.eventType
+                while (event != XmlPullParser.END_DOCUMENT) {
+                    if (event == XmlPullParser.START_TAG && parser.name == "SubTexture") {
+                        fun attr(name: String, fallback: Int = 0): Int =
+                            parser.getAttributeValue(null, name)?.toIntOrNull() ?: fallback
+
+                        val x = attr("x")
+                        val y = attr("y")
+                        val requestedWidth = attr("width")
+                        val requestedHeight = attr("height")
+                        val frameX = attr("frameX")
+                        val frameY = attr("frameY")
+                        val frameWidth = attr("frameWidth", 1024).coerceAtLeast(1)
+                        val frameHeight = attr("frameHeight", 768).coerceAtLeast(1)
+
+                        // Some atlas entries extend a few pixels beyond the PNG edge.
+                        // Clamp the crop instead of silently dropping those frames.
+                        val cropWidth = minOf(requestedWidth, atlas.width - x)
+                        val cropHeight = minOf(requestedHeight, atlas.height - y)
+
+                        if (x >= 0 && y >= 0 && cropWidth > 0 && cropHeight > 0) {
+                            val frame = Bitmap.createBitmap(
+                                frameWidth, frameHeight, Bitmap.Config.ARGB_8888
+                            )
+                            Canvas(frame).drawBitmap(
+                                atlas,
+                                Rect(x, y, x + cropWidth, y + cropHeight),
+                                Rect(-frameX, -frameY, -frameX + cropWidth, -frameY + cropHeight),
+                                paint
+                            )
+                            val scaled = Bitmap.createScaledBitmap(
+                                frame, max(1, frameWidth / 2), max(1, frameHeight / 2), true
+                            )
+                            frame.recycle()
+                            result.add(scaled)
+                        } else {
+                            Log.w(TAG, "Fotograma descartado por coordenadas inválidas: $x,$y")
+                        }
+                    }
+                    event = parser.next()
+                }
+            }
+        } catch (error: Exception) {
+            Log.e(TAG, "Error leyendo el atlas XML de Foxy", error)
+            result.forEach { if (!it.isRecycled) it.recycle() }
+            result.clear()
+        } finally {
+            atlas.recycle()
+        }
+
+        Log.i(TAG, "Fotogramas Foxy cargados: ${result.size}")
         return result
+    }
+
+    companion object {
+        private const val TAG = "FoxyAnimationView"
     }
 }
