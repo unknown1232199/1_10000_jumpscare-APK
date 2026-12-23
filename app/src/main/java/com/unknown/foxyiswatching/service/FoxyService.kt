@@ -77,8 +77,9 @@ class FoxyService : Service() {
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.CENTER
-                // Android 12+ permits pass-through touches for a single untrusted overlay at <= 0.8 opacity.
-                alpha = 0.8f
+                // Keep Foxy's artwork fully opaque while preserving transparent pixels in the animation.
+                // Android 12+ may block pass-through touches for untrusted overlays above 0.8 opacity.
+                alpha = 1.0f
             }
             wm.addView(view, params)
             overlay = view
