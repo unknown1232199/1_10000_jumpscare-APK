@@ -78,7 +78,7 @@ class FoxyService : Service() {
             ).apply {
                 gravity = Gravity.CENTER
                 // Android 12+ permits pass-through touches for a single untrusted overlay at <= 0.8 opacity.
-                alpha = 0.8f
+                alpha = 1.0f
             }
             wm.addView(view, params)
             overlay = view

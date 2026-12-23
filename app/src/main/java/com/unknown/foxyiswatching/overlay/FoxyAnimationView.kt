@@ -23,7 +23,7 @@ class FoxyAnimationView @JvmOverloads constructor(
     private val frames = loadFrames()
     private val handler = Handler(Looper.getMainLooper())
     private var frameIndex = 0
-    private val frameDelayMs = 100L
+    private val frameDelayMs = 50L
     val durationMs = frames.size * frameDelayMs
 
     private val tick = object : Runnable {
@@ -49,17 +49,7 @@ class FoxyAnimationView @JvmOverloads constructor(
         }
 
         val bitmap = frames[frameIndex.coerceIn(0, frames.lastIndex)]
-        val scale = max(width / bitmap.width.toFloat(), height / bitmap.height.toFloat())
-        val dw = bitmap.width * scale
-        val dh = bitmap.height * scale
-        val left = (width - dw) / 2f
-        val top = (height - dh) / 2f
-        canvas.drawBitmap(
-            bitmap,
-            null,
-            Rect(left.toInt(), top.toInt(), (left + dw).toInt(), (top + dh).toInt()),
-            paint
-        )
+        canvas.drawBitmap(bitmap, null, Rect(0, 0, width, height), paint)
     }
 
     override fun onDetachedFromWindow() {
