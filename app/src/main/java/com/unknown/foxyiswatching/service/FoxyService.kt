@@ -27,6 +27,7 @@ class FoxyService : Service() {
     private var overlay: FoxyAnimationView? = null
     private var player: MediaPlayer? = null
     private var lastScareAt = 0L
+    private var overlayTimeout: Runnable? = null
     private val checkTask = object : Runnable {
         override fun run() { checkChance(); handler.postDelayed(this, 1_000L) }
     }
@@ -64,15 +65,6 @@ class FoxyService : Service() {
         val volume = getSharedPreferences("foxy_settings", MODE_PRIVATE)
             .getFloat("volume", 0.65f).coerceIn(0f, 1f)
         try {
-            player?.release()
-            player = MediaPlayer.create(this, R.raw.jumpscare)?.apply {
-                setVolume(volume, volume)
-                setOnCompletionListener {
-                    it.release()
-                    if (player === it) player = null
-                }
-                start()
-            }
             val view = FoxyAnimationView(this)
             val wm = getSystemService(WINDOW_SERVICE) as WindowManager
             val params = WindowManager.LayoutParams(
@@ -90,11 +82,30 @@ class FoxyService : Service() {
             }
             wm.addView(view, params)
             overlay = view
-            handler.postDelayed({
-                try { if (view.isAttachedToWindow) wm.removeView(view) } catch (_: Exception) { }
-                if (overlay === view) overlay = null
-            }, view.durationMs)
-        } catch (_: Exception) { overlay = null }
+
+            player?.release()
+            player = MediaPlayer.create(this, R.raw.jumpscare)?.apply {
+                setVolume(volume, volume)
+                setOnCompletionListener {
+                    it.release()
+                    if (player === it) player = null
+                }
+                setOnErrorListener { mediaPlayer, _, _ ->
+                    mediaPlayer.release()
+                    if (player === mediaPlayer) player = null
+                    true
+                }
+                start()
+            }
+
+            val timeout = Runnable { dismissOverlay() }
+            overlayTimeout = timeout
+            handler.postDelayed(timeout, view.durationMs)
+        } catch (_: Exception) {
+            player?.release()
+            player = null
+            dismissOverlay()
+        }
     }
 
     private fun createChannel() {
@@ -116,8 +127,22 @@ class FoxyService : Service() {
             .setOngoing(true).build()
     }
 
+    private fun dismissOverlay() {
+        overlayTimeout?.let(handler::removeCallbacks)
+        overlayTimeout = null
+        val current = overlay ?: return
+        try {
+            val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+            if (current.isAttachedToWindow) wm.removeView(current)
+        } catch (_: Exception) {
+        } finally {
+            if (overlay === current) overlay = null
+        }
+    }
+
     override fun onDestroy() {
         handler.removeCallbacks(checkTask)
+        dismissOverlay()
         player?.release()
         player = null
         super.onDestroy()

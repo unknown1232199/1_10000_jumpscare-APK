@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.util.AttributeSet
@@ -99,20 +100,25 @@ class FoxyAnimationView @JvmOverloads constructor(
                         val cropHeight = minOf(requestedHeight, atlas.height - y)
 
                         if (x >= 0 && y >= 0 && cropWidth > 0 && cropHeight > 0) {
+                            // Render directly at half resolution to avoid a full-size
+                            // temporary bitmap for every atlas frame.
+                            val outputWidth = max(1, frameWidth / 2)
+                            val outputHeight = max(1, frameHeight / 2)
                             val frame = Bitmap.createBitmap(
-                                frameWidth, frameHeight, Bitmap.Config.ARGB_8888
+                                outputWidth, outputHeight, Bitmap.Config.ARGB_8888
                             )
                             Canvas(frame).drawBitmap(
                                 atlas,
                                 Rect(x, y, x + cropWidth, y + cropHeight),
-                                Rect(-frameX, -frameY, -frameX + cropWidth, -frameY + cropHeight),
+                                RectF(
+                                    -frameX * 0.5f,
+                                    -frameY * 0.5f,
+                                    (-frameX + cropWidth) * 0.5f,
+                                    (-frameY + cropHeight) * 0.5f
+                                ),
                                 paint
                             )
-                            val scaled = Bitmap.createScaledBitmap(
-                                frame, max(1, frameWidth / 2), max(1, frameHeight / 2), true
-                            )
-                            frame.recycle()
-                            result.add(scaled)
+                            result.add(frame)
                         } else {
                             Log.w(TAG, "Fotograma descartado por coordenadas inválidas: $x,$y")
                         }
