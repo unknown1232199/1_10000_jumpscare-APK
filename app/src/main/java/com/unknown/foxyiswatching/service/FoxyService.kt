@@ -103,8 +103,7 @@ class FoxyService : Service() {
     }
 
     private fun buildNotification(): Notification {
-        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID)
-        else @Suppress("DEPRECATION") Notification.Builder(this)
+        val builder = Notification.Builder(this, CHANNEL_ID)
         return builder.setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle("Foxy is watching")
             .setContentText("Foxy puede aparecer en cualquier momento.")
