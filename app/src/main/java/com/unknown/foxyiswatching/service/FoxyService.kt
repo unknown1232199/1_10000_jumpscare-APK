@@ -1,0 +1,127 @@
+package com.unknown.foxyiswatching.service
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.app.KeyguardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.PixelFormat
+import android.media.MediaPlayer
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import android.provider.Settings
+import android.view.Gravity
+import android.view.WindowManager
+import com.unknown.foxyiswatching.ChanceParser
+import com.unknown.foxyiswatching.R
+import com.unknown.foxyiswatching.overlay.FoxyAnimationView
+import kotlin.random.Random
+
+class FoxyService : Service() {
+    private val handler = Handler(Looper.getMainLooper())
+    private var overlay: FoxyAnimationView? = null
+    private var player: MediaPlayer? = null
+    private var lastScareAt = 0L
+    private val checkTask = object : Runnable {
+        override fun run() { checkChance(); handler.postDelayed(this, 1_000L) }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        createChannel()
+        startForeground(NOTIFICATION_ID, buildNotification())
+        handler.post(checkTask)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_TEST) showJumpscare()
+        return START_STICKY
+    }
+
+    private fun checkChance() {
+        if (!Settings.canDrawOverlays(this)) return
+        val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+        val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+        if (!power.isInteractive || keyguard.isKeyguardLocked || overlay != null) return
+        val prefs = getSharedPreferences("foxy_settings", MODE_PRIVATE)
+        val chance = ChanceParser.parse(prefs.getString("chance", "1/10000") ?: "1/10000")
+        if (Random.nextDouble() < chance) showJumpscare()
+    }
+
+    private fun showJumpscare() {
+        if (overlay != null || !Settings.canDrawOverlays(this)) return
+        val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+        val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+        if (!power.isInteractive || keyguard.isKeyguardLocked) return
+        val now = System.currentTimeMillis()
+        if (now - lastScareAt < 5_000L) return
+        lastScareAt = now
+        val volume = getSharedPreferences("foxy_settings", MODE_PRIVATE)
+            .getFloat("volume", 0.65f).coerceIn(0f, 1f)
+        try {
+            player?.release()
+            player = MediaPlayer.create(this, R.raw.jumpscare)?.apply {
+                setVolume(volume, volume)
+                setOnCompletionListener {
+                    it.release()
+                    if (player === it) player = null
+                }
+                start()
+            }
+            val view = FoxyAnimationView(this)
+            val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply { gravity = Gravity.CENTER }
+            wm.addView(view, params)
+            overlay = view
+            handler.postDelayed({
+                try { if (view.isAttachedToWindow) wm.removeView(view) } catch (_: Exception) { }
+                if (overlay === view) overlay = null
+            }, view.durationMs)
+        } catch (_: Exception) { overlay = null }
+    }
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val channel = NotificationChannel(CHANNEL_ID, "Foxy is watching",
+                NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Servicio activo de jumpscares aleatorios"
+                setShowBadge(false)
+            }
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+    }
+
+    private fun buildNotification(): Notification {
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID)
+        else @Suppress("DEPRECATION") Notification.Builder(this)
+        return builder.setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle("Foxy is watching")
+            .setContentText("Foxy puede aparecer en cualquier momento.")
+            .setOngoing(true).build()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(checkTask)
+        player?.release()
+        player = null
+        super.onDestroy()
+    }
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        const val ACTION_TEST = "com.unknown.foxyiswatching.TEST"
+        private const val CHANNEL_ID = "foxy_watch_service"
+        private const val NOTIFICATION_ID = 4102
+    }
+}
